@@ -23,6 +23,27 @@ Der Workflow `.github/workflows/pages.yml` baut das Spiel bei jedem Push auf `ma
 
 ## Mit Handy und Fernseher
 
+### Handy als Steuerung (Google Cast)
+
+Der Fernseher zeigt das Bild und den Punktestand, das Handy zeigt die Lösung und alle Knöpfe. Geht mit Chrome auf Android und einem Fernseher, der Google Cast unterstützt. Auf dem iPhone gibt es das in keinem Browser.
+
+1. Handy und Fernseher ins selbe WLAN bringen und die Spielseite am Handy in Chrome öffnen.
+2. „📺 Mit Fernseher verbinden“ antippen und den Fernseher auswählen.
+3. Spiel starten. „Aufdecken“ zeigt den nächsten Schritt, ein Tipp auf ein Team vergibt die Punkte. Die Töne kommen vom Fernseher.
+
+Wird die Verbindung getrennt, läuft das Spiel mit demselben Stand auf dem Handy weiter. Eigene Bilder schickt das Handy verkleinert an den Fernseher.
+
+**Einmalig einrichten:** Google verlangt eine Anmeldung des Spiels.
+
+1. In der [Google Cast SDK Developer Console](https://cast.google.com/publish) registrieren (5 US-Dollar Gebühr).
+2. Eine neue Anwendung vom Typ „Custom Receiver“ anlegen, als Adresse `https://<benutzer>.github.io/<repository>/?role=tv`.
+3. Die Anwendung veröffentlichen. Zum Testen vorher reicht es, den Fernseher dort mit seiner Seriennummer als Testgerät einzutragen.
+4. Die angezeigte App-ID in `src/castConfig.js` eintragen und pushen. Ohne App-ID erscheint der Knopf nicht, und es wird nichts von Google geladen.
+
+Zum Ausprobieren ohne Fernseher `npm run dev` starten und zwei Tabs öffnen: `/?cast-sim` in Handygröße und `/?role=tv&cast-sim` als Fernseher.
+
+### Bildschirm spiegeln
+
 1. Die Spielseite am Handy öffnen. Kleine Bildschirme bekommen automatisch eine Ansicht zum Antippen.
 2. Handy und Fernseher ins selbe WLAN bringen und den Bildschirm spiegeln. Android: „Smart View“, „Bildschirm übertragen“ oder „Streamen“. iPhone: „Bildschirmsynchronisierung“ (braucht AirPlay oder Apple TV).
 3. Spiel starten und das Handy quer halten. Aufs Bild tippen deckt auf, auf ein Team tippen vergibt die Punkte, ☰ öffnet das Spielmenü.

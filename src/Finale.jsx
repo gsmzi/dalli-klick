@@ -105,7 +105,7 @@ function Confetti() {
   );
 }
 
-export default function Finale({ compact = false, teams, imagesPlayed, onClose, onNewGame }) {
+export default function Finale({ compact = false, showButtons = true, teams, imagesPlayed, onClose, onNewGame }) {
   const ranked = useMemo(() => rankTeams(teams), [teams]);
   const winners = ranked.filter((t) => t.rank === 1);
   const isTie = winners.length > 1;
@@ -201,7 +201,7 @@ export default function Finale({ compact = false, teams, imagesPlayed, onClose, 
         </div>
       )}
 
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "center", position: "relative" }}>
+      {showButtons && <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "center", position: "relative" }}>
         <button onClick={onClose} style={{ background: "#1e293b" }} title="Finale schließen (Esc)">
           ◀ Zurück zum Spiel
         </button>
@@ -211,7 +211,7 @@ export default function Finale({ compact = false, teams, imagesPlayed, onClose, 
         >
           🔄 Neues Spiel
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

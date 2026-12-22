@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { bilderList } from "virtual:bilder-list";
 import Finale from "./Finale.jsx";
+import PhoneRemote from "./PhoneRemote.jsx";
+import TvWaiting from "./TvWaiting.jsx";
+import { connectTv, disconnectTv, startTvSender, tvConfigured, useTvLink } from "./tvLink.js";
+import { useTvReceiver, useTvSender } from "./tvSync.js";
 import { useCompact, usePortrait, enterMobileFullscreen, useWakeLock } from "./mobile.js";
 import { unlockAudio, playStep, playSolve, playAward, playFinale } from "./sounds.js";
 
@@ -423,9 +427,10 @@ const pick = (saved, key, type, fallback) =>
   saved && typeof saved[key] === type ? saved[key] : fallback;
 
 export default function App() {
-  const isControllerWindow =
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("role") === "controller";
+  const role = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("role") : null;
+  const isControllerWindow = role === "controller";
+  // Diese Seite läuft per Google Cast auf dem Fernseher und zeigt nur an, was das Handy schickt
+  const isTv = role === "tv";
 
   const canvasRef = useRef(null);
   const offscreenRef = useRef(null);
@@ -437,7 +442,7 @@ export default function App() {
   const defaultImagesCount = (bilderList || []).length;
 
   // Nur das Hauptfenster stellt den Spielstand wieder her; die Konsole holt ihn sich per Sync
-  const [saved] = useState(() => (isControllerWindow ? null : loadSavedState()));
+  const [saved] = useState(() => (isControllerWindow || isTv ? null : loadSavedState()));
 
   const [files, setFiles] = useState(() => saved?.files || makeDefaultFiles());
 
@@ -447,7 +452,8 @@ export default function App() {
   const [hasStartedBefore, setHasStartedBefore] = useState(() => pick(saved, "hasStartedBefore", "boolean", false));
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [showSolutionModal, setShowSolutionModal] = useState(false);
-  const compact = useCompact();
+  const smallScreen = useCompact();
+  const compact = smallScreen && !isTv;
   const portrait = usePortrait();
   const [showHelp, setShowHelp] = useState(!compact);
   const [showTvHelp, setShowTvHelp] = useState(false);
@@ -458,6 +464,8 @@ export default function App() {
   const [copiedNotification, setCopiedNotification] = useState(false);
   const [draggedIdx, setDraggedIdx] = useState(null);
   const [syncStatus, setSyncStatus] = useState("connected");
+  const tv = useTvLink();
+  const tvConnected = tv.status === "connected" && !isTv && !isControllerWindow;
 
   const [teams, setTeams] = useState(
     () =>
@@ -545,6 +553,7 @@ export default function App() {
 
   // Multi-layer broadcast function
   const publishSync = useCallback((type = "ACTION_EXECUTE") => {
+    if (isTv) return;
     const currentState = stateRef.current;
     const fullPayload = { type, state: currentState, timestamp: Date.now() };
 
@@ -579,11 +588,24 @@ export default function App() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(currentState));
     } catch (e) {}
-  }, [isControllerWindow]);
+  }, [isControllerWindow, isTv]);
+
+  const sendTvState = useTvSender(tvConnected, stateRef);
+  useTvReceiver(isTv, applyRemoteState);
+
+  // Nur am Handy: Google Cast laden, damit der Fernseher-Knopf erscheint
+  useEffect(() => {
+    if (compact && !isControllerWindow) startTvSender();
+  }, [compact, isControllerWindow]);
+
+  // Als Fernbedienung wird das Handy hochkant gehalten: Vollbild samt Querformat-Sperre verlassen
+  useEffect(() => {
+    if (tvConnected && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }, [tvConnected]);
 
   // Set up Direct JS Bridge on window objects
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isTv) return;
 
     if (isControllerWindow) {
       window.__dalliControllerUpdate = (newState) => {
@@ -607,10 +629,11 @@ export default function App() {
         } catch (e) {}
       };
     }
-  }, [isControllerWindow, applyRemoteState]);
+  }, [isControllerWindow, isTv, applyRemoteState]);
 
   // Initialize sync channels, postMessage & storage listeners
   useEffect(() => {
+    if (isTv) return undefined;
     if (isControllerWindow) {
       try {
         if (window.opener && window.opener.__dalliMainGetState) {
@@ -694,15 +717,16 @@ export default function App() {
       window.removeEventListener("storage", onStorage);
       if (interval) clearInterval(interval);
     };
-  }, [isControllerWindow, applyRemoteState]);
+  }, [isControllerWindow, isTv, applyRemoteState]);
 
   // Sync state changes from main window to storage & channels
   useEffect(() => {
-    if (!isControllerWindow) {
+    if (!isControllerWindow && !isTv) {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(stateRef.current));
       } catch (e) {}
       publishSync("STATE_UPDATE");
+      sendTvState();
     }
   }, [
     current,
@@ -725,7 +749,9 @@ export default function App() {
     autoPaused,
     soundOn,
     isControllerWindow,
+    isTv,
     publishSync,
+    sendTvState,
   ]);
 
   // Reveal orders
@@ -744,7 +770,7 @@ export default function App() {
   // load image when current changes
   useEffect(() => {
     const f = files[current];
-    if (!f) {
+    if (!f?.url) {
       setImg(null);
       return;
     }
@@ -778,7 +804,7 @@ export default function App() {
     if (isGameActive && nextUrl) new Image().src = nextUrl;
   }, [isGameActive, nextUrl]);
 
-  useWakeLock(isGameActive && !isControllerWindow);
+  useWakeLock(isGameActive && !isControllerWindow && !isTv);
 
   // cleanup object URLs
   useEffect(() => {
@@ -951,6 +977,7 @@ export default function App() {
 
   // Keyboard controls
   useEffect(() => {
+    if (isTv) return undefined;
     const onKey = (e) => {
       if (!isGameActive && !isControllerWindow) return;
       if (e.target instanceof HTMLElement && e.target.closest("input, select, textarea")) return;
@@ -999,32 +1026,34 @@ export default function App() {
     teams,
     showFinale,
     closeFinale,
+    isTv,
   ]);
 
   useEffect(() => {
     lastStepRef.current = { index: stepIndex, prevIndex: lastStepRef.current.index, time: performance.now() };
   }, [stepIndex]);
 
-  // Automatisches Aufdecken (läuft nur im Beamer-Fenster)
+  // Automatisches Aufdecken (läuft nur im Beamer-Fenster bzw. auf dem Handy, nicht auf dem Fernseher)
   useEffect(() => {
-    if (isControllerWindow || !isGameActive || autoInterval <= 0) return undefined;
+    if (isControllerWindow || isTv || !isGameActive || autoInterval <= 0) return undefined;
     if (autoPaused || showFinale || lastAward || stepIndex >= stepsTotal) return undefined;
     const id = setTimeout(() => nextStep(), autoInterval * 1000);
     return () => clearTimeout(id);
-  }, [isControllerWindow, isGameActive, autoInterval, autoPaused, showFinale, lastAward, stepIndex, stepsTotal, nextStep]);
+  }, [isControllerWindow, isTv, isGameActive, autoInterval, autoPaused, showFinale, lastAward, stepIndex, stepsTotal, nextStep]);
 
   // Soundeffekte im Beamer-Fenster, ausgelöst durch Zustandsänderungen (auch wenn die Konsole steuert)
   const prevSoundStateRef = useRef({ stepIndex, lastAward, showFinale, current });
   useEffect(() => {
     const prev = prevSoundStateRef.current;
     prevSoundStateRef.current = { stepIndex, lastAward, showFinale, current };
-    if (isControllerWindow || !soundOn || !isGameActive) return;
+    // Ist der Fernseher verbunden, spielt er die Töne
+    if (isControllerWindow || tvConnected || !soundOn || !isGameActive) return;
     if (showFinale && !prev.showFinale) return playFinale();
     if (lastAward && !prev.lastAward) return playAward();
     if (current !== prev.current || stepIndex <= prev.stepIndex) return;
     if (stepIndex >= stepsTotal) playSolve();
     else playStep(stepIndex / stepsTotal);
-  }, [stepIndex, lastAward, showFinale, current, soundOn, isGameActive, isControllerWindow, stepsTotal]);
+  }, [stepIndex, lastAward, showFinale, current, soundOn, isGameActive, isControllerWindow, tvConnected, stepsTotal]);
 
   useEffect(() => {
     if (isControllerWindow) return undefined;
@@ -1056,7 +1085,7 @@ export default function App() {
     const draw = () => {
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = isTv ? 1 : window.devicePixelRatio || 1; // Fernseher haben wenig Rechenleistung
       const nextW = Math.max(1, Math.floor(w * dpr));
       const nextH = Math.max(1, Math.floor(h * dpr));
       if (canvas.width !== nextW || canvas.height !== nextH) {
@@ -1072,7 +1101,7 @@ export default function App() {
       if (!img) {
         ctx.fillStyle = "#ddd";
         ctx.font = "20px system-ui";
-        ctx.fillText("Bilder laden, dann Space drücken …", 20, 40);
+        ctx.fillText(isTv ? "Bild wird vom Handy übertragen …" : "Bilder laden, dann Space drücken …", 20, 40);
         return;
       }
 
@@ -1286,6 +1315,8 @@ export default function App() {
     disturb,
     seed,
     isControllerWindow,
+    isTv,
+    tvConnected,
     isGameActive,
   ]);
 
@@ -1389,7 +1420,7 @@ export default function App() {
   };
 
   const resumeGame = () => {
-    if (compact) enterMobileFullscreen();
+    if (compact && !tvConnected) enterMobileFullscreen();
     setIsGameActive(true);
     setHasStartedBefore(true);
     stateRef.current.isGameActive = true;
@@ -1402,7 +1433,7 @@ export default function App() {
     if (hasScores && !window.confirm("Neues Spiel starten? Der bisherige Punktestand wird auf 0 gesetzt.")) {
       return;
     }
-    if (compact) enterMobileFullscreen();
+    if (compact && !tvConnected) enterMobileFullscreen();
     const clearedTeams = teams.map((t) => makeTeam(t.key, t.name, 0));
     setTeams(clearedTeams);
     stateRef.current.teams = clearedTeams;
@@ -1471,7 +1502,7 @@ export default function App() {
       {/* ==========================================
           DEDICATED PRINT CONTAINER (FOR HIGH QUALITY PDFS)
           ========================================== */}
-      <div id="solution-print-area">
+      {!isTv && <div id="solution-print-area">
         <div className="print-header">
           <h1>🎯 Dalli Klick – Spielleiter-Lösungsliste</h1>
           <p>{files.length} Bilder in Spielreihenfolge</p>
@@ -1486,7 +1517,7 @@ export default function App() {
             </div>
           ))}
         </div>
-      </div>
+      </div>}
 
       {/* ==========================================
           SCREEN VIEWS (INTERACTIVE APP)
@@ -1905,6 +1936,8 @@ export default function App() {
             </div>
           </div>
         </div>
+      ) : isTv && !isGameActive ? (
+        <TvWaiting teams={teams} />
       ) : !isGameActive ? (
         /* VIEW 2: START SCREEN */
         <div
@@ -2000,14 +2033,39 @@ export default function App() {
                 gap: compact ? 14 : 24,
               }}
             >
-              {compact && (
+              {compact && tv.status !== "off" && (
+                <div style={{ order: -1, display: "grid", gap: 8, background: "#131826", border: "1px solid rgba(74, 222, 128, 0.4)", borderRadius: 16, padding: 14 }}>
+                  {tvConnected ? (
+                    <>
+                      <strong style={{ color: "#4ade80" }}>📺 Verbunden mit {tv.name || "Fernseher"}</strong>
+                      <span style={{ fontSize: "0.88rem", color: "#cbd5e1" }}>
+                        Der Fernseher zeigt das Bild und den Punktestand. Nach dem Start wird das Handy zur Steuerung.
+                      </span>
+                      <button className="menu-btn" onClick={disconnectTv}>Trennen</button>
+                    </>
+                  ) : (
+                    <>
+                      <button className="menu-btn" onClick={connectTv} disabled={tv.status !== "ready"} style={{ background: "#14532d", borderColor: "#16a34a" }}>
+                        📺 {tv.status === "connecting" ? "Verbinde …" : "Mit Fernseher verbinden"}
+                      </button>
+                      <span style={{ fontSize: "0.88rem", color: "#cbd5e1" }}>
+                        {tv.status === "no-tv"
+                          ? "Kein Fernseher gefunden. Handy und Fernseher müssen im selben WLAN sein, der Fernseher muss Google Cast können."
+                          : "Der Fernseher zeigt dann das Bild, das Handy wird zur Steuerung."}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {compact && !tvConnected && (
                 <div style={{ order: -1, background: "#131826", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 16, padding: 14 }}>
                   <button
                     onClick={() => setShowTvHelp((v) => !v)}
                     aria-expanded={showTvHelp}
                     style={{ width: "100%", background: "transparent", border: "none", justifyContent: "space-between", padding: 0 }}
                   >
-                    <span>📺 Auf den Fernseher spiegeln</span>
+                    <span>{tvConfigured ? "Klappt nicht? Bildschirm spiegeln" : "📺 Auf den Fernseher spiegeln"}</span>
                     <span>{showTvHelp ? "▲" : "▼"}</span>
                   </button>
                   {showTvHelp && (
@@ -2799,7 +2857,9 @@ export default function App() {
                 {/* Controls Cheatsheet Bar */}
                 {compact ? (
                   <div style={{ fontSize: "0.85rem", color: "#cbd5e1" }}>
-                    👆 Aufs Bild tippen deckt auf, auf ein Team tippen vergibt die Punkte.
+                    {tvConnected
+                      ? "📱 Aufdecken und Punkte vergeben geht nach dem Start hier auf dem Handy."
+                      : "👆 Aufs Bild tippen deckt auf, auf ein Team tippen vergibt die Punkte."}
                   </div>
                 ) : (
                 <div
@@ -3209,13 +3269,46 @@ export default function App() {
             )}
           </main>
         </div>
+      ) : tvConnected ? (
+        /* VIEW 4: HANDY ALS STEUERUNG, DER FERNSEHER ZEIGT DAS BILD */
+        <PhoneRemote
+          tvName={tv.name}
+          file={currentFile}
+          solution={currentSolutionName}
+          imageLabel={`Bild ${current + 1} von ${files.length}`}
+          stepIndex={stepIndex}
+          stepsTotal={stepsTotal}
+          points={pointsForStep(stepIndex, stepsTotal, 20)}
+          teams={teams}
+          lastAward={lastAward}
+          isLastImage={isLastImage}
+          autoInterval={autoInterval}
+          autoPaused={autoPaused}
+          soundOn={soundOn}
+          showFinale={showFinale}
+          onAdvance={advance}
+          onPrevStep={prevStep}
+          onSolve={solveRound}
+          onNextImage={nextImage}
+          onReset={resetRound}
+          onAward={awardTeam}
+          onUndo={undoLastAward}
+          onToggleAuto={toggleAutoPause}
+          onToggleSound={toggleSound}
+          onOpenFinale={openFinale}
+          onCloseFinale={closeFinale}
+          onNewGame={startNewGameFromBeginning}
+          onHome={backToMenu}
+          onDisconnect={disconnectTv}
+        />
       ) : (
-        /* VIEW 3: ACTIVE IN-GAME SCREEN (BEAMER / MAIN) */
+        /* VIEW 3: ACTIVE IN-GAME SCREEN (BEAMER / MAIN / FERNSEHER) */
         <div
           className="game-root"
-          style={{ display: "grid", gridTemplateRows: compact ? "minmax(0, 1fr)" : "auto minmax(0, 1fr)", background: "#0c0e14" }}
+          inert={isTv}
+          style={{ display: "grid", gridTemplateRows: compact || isTv ? "minmax(0, 1fr)" : "auto minmax(0, 1fr)", background: "#0c0e14" }}
         >
-          {!compact && <header
+          {!compact && !isTv && <header
             style={{
               display: "flex",
               gap: 6,
@@ -3346,7 +3439,7 @@ export default function App() {
                 borderLeft: "1px solid rgba(255,255,255,0.08)",
                 order: compact ? 2 : 0,
                 padding: compact ? 8 : 12,
-                display: compact && (portrait || teams.length > 3) ? "grid" : "flex",
+                display: (compact && (portrait || teams.length > 3)) || (isTv && teams.length > 4) ? "grid" : "flex",
                 alignContent: "start",
                 gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
                 flexDirection: "column",
@@ -3358,7 +3451,7 @@ export default function App() {
               {showHud && (
                 <div style={{ gridColumn: "1 / -1", flexShrink: 0, background: "#151b2c", borderRadius: 12, padding: compact ? "6px 10px" : "10px 12px", border: "1px solid rgba(255,255,255,0.06)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: compact ? "0.75rem" : "0.85rem", color: "#94a3b8" }}>
-                    <span>{compact ? `Bild ${current + 1}/${files.length} · ${stepIndex}/${stepsTotal}` : `Schritt ${stepIndex} / ${stepsTotal}`}</span>
+                    <span>{compact || isTv ? `Bild ${current + 1}/${files.length} · ${stepIndex}/${stepsTotal}` : `Schritt ${stepIndex} / ${stepsTotal}`}</span>
                     {autoInterval > 0 && stepIndex < stepsTotal && !lastAward && (
                       <span style={{ color: autoPaused ? "#fbbf24" : "#4ade80" }}>{autoPaused ? "⏸ Pause" : "⏱ Auto"}</span>
                     )}
@@ -3379,8 +3472,8 @@ export default function App() {
                 </div>
               )}
 
-              {/* Am Handy gibt es keine Konsole: Lösung zeigen, sobald das Bild ganz aufgedeckt ist */}
-              {compact && stepIndex >= stepsTotal && (
+              {/* Am Handy gibt es keine Konsole: Lösung zeigen, sobald das Bild ganz aufgedeckt ist. Ebenso auf dem Fernseher */}
+              {(compact || isTv) && stepIndex >= stepsTotal && (
                 <div
                   style={{
                     gridColumn: "1 / -1",
@@ -3389,7 +3482,7 @@ export default function App() {
                     borderRadius: 12,
                     background: "#312e81",
                     border: "1px solid #818cf8",
-                    fontSize: "1.05rem",
+                    fontSize: isTv ? "clamp(1.2rem, 1.9vw, 2.2rem)" : "1.05rem",
                     fontWeight: 800,
                     lineHeight: 1.2,
                     overflowWrap: "break-word",
@@ -3434,7 +3527,7 @@ export default function App() {
                       >
                         {t.name}
                       </span>
-                      {!compact && <kbd style={{ flexShrink: 0 }}>{t.key}</kbd>}
+                      {!compact && !isTv && <kbd style={{ flexShrink: 0 }}>{t.key}</kbd>}
                     </div>
                     <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
                       <span
@@ -3456,7 +3549,7 @@ export default function App() {
                 );
               })}
 
-              {lastAward && (
+              {lastAward && !isTv && (
                 <button
                   onClick={undoLastAward}
                   style={{
@@ -3501,6 +3594,9 @@ export default function App() {
                   <button className="menu-btn" onClick={toggleFullscreen}>⛶ Vollbild</button>
                   <button className="menu-btn" onClick={openFinale}>🏆 Finale</button>
                   <button className="menu-btn" onClick={backToMenu}>🏠 Startseite</button>
+                  {(tv.status === "ready" || tv.status === "connecting") && (
+                    <button className="menu-btn" style={{ gridColumn: "1 / -1" }} onClick={connectTv}>📺 Mit Fernseher verbinden</button>
+                  )}
                   <button className="menu-btn" style={{ gridColumn: "1 / -1", background: "#312e81" }}>Weiterspielen</button>
                 </div>
               </div>
@@ -3509,6 +3605,7 @@ export default function App() {
             {showFinale && (
               <Finale
                 compact={compact}
+                showButtons={!isTv}
                 teams={teams}
                 imagesPlayed={current + 1}
                 onClose={closeFinale}
