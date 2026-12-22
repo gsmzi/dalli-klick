@@ -2,7 +2,7 @@ import React, { useState } from "react";
 
 // Steuerung auf dem Handy, während der Fernseher das Bild und den Punktestand zeigt
 export default function PhoneRemote({
-  tvName,
+  lost,
   file,
   solution,
   imageLabel,
@@ -37,7 +37,9 @@ export default function PhoneRemote({
   return (
     <div className="game-root remote">
       <header className="remote-bar">
-        <span className="remote-tv">📺 {tvName || "Fernseher"}</span>
+        <span className="remote-tv" style={lost ? { color: "#fbbf24" } : undefined}>
+          📺 {lost ? "Fernseher antwortet nicht …" : "Mit Fernseher verbunden"}
+        </span>
         <button className="menu-btn" onClick={onDisconnect}>Trennen</button>
       </header>
 

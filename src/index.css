@@ -450,6 +450,17 @@ kbd {
   font-size: 2vw;
   color: #a5b4fc;
 }
+.tv-waiting-actions {
+  display: flex;
+  gap: 1vw;
+  margin-top: 2vh;
+}
+.tv-waiting-actions button {
+  font-size: max(1rem, 1.3vw);
+}
+.tv-waiting-actions button:focus-visible {
+  outline: 4px solid #818cf8;
+}
 .tv-waiting-teams {
   display: flex;
   flex-wrap: wrap;

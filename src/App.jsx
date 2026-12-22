@@ -3,9 +3,10 @@ import { bilderList } from "virtual:bilder-list";
 import Finale from "./Finale.jsx";
 import PhoneRemote from "./PhoneRemote.jsx";
 import TvWaiting from "./TvWaiting.jsx";
-import { connectTv, disconnectTv, startTvSender, tvConfigured, useTvLink } from "./tvLink.js";
+import TvQr from "./TvQr.jsx";
+import { disconnectTv, startPhoneLink, useTvLink } from "./tvLink.js";
 import { useTvReceiver, useTvSender } from "./tvSync.js";
-import { useCompact, usePortrait, enterMobileFullscreen, useWakeLock } from "./mobile.js";
+import { useCompact, usePortrait, enterMobileFullscreen, useWakeLock, isTvBrowser } from "./mobile.js";
 import { unlockAudio, playStep, playSolve, playAward, playFinale } from "./sounds.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -367,6 +368,9 @@ const headerBtn = {
   whiteSpace: "nowrap",
 };
 
+// Zum Abtippen am Fernseher, ohne https:// und Parameter
+const pageAddress = (window.location.host + window.location.pathname).replace(/\/(index\.html)?$/, "");
+
 const SYNC_CHANNEL = "dalliklick_sync_channel";
 const STORAGE_KEY = "dalliklick_sync_state";
 
@@ -429,8 +433,8 @@ const pick = (saved, key, type, fallback) =>
 export default function App() {
   const role = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("role") : null;
   const isControllerWindow = role === "controller";
-  // Diese Seite läuft per Google Cast auf dem Fernseher und zeigt nur an, was das Handy schickt
-  const isTv = role === "tv";
+  // Fernseher: zeigt nur an, was das Handy schickt. "?role=main" erzwingt dort die normale Ansicht
+  const isTv = role === "tv" || (!role && isTvBrowser);
 
   const canvasRef = useRef(null);
   const offscreenRef = useRef(null);
@@ -465,7 +469,7 @@ export default function App() {
   const [draggedIdx, setDraggedIdx] = useState(null);
   const [syncStatus, setSyncStatus] = useState("connected");
   const tv = useTvLink();
-  const tvConnected = tv.status === "connected" && !isTv && !isControllerWindow;
+  const tvConnected = !isTv && (tv.status === "connected" || tv.status === "lost");
 
   const [teams, setTeams] = useState(
     () =>
@@ -555,7 +559,7 @@ export default function App() {
   const publishSync = useCallback((type = "ACTION_EXECUTE") => {
     if (isTv) return;
     const currentState = stateRef.current;
-    const fullPayload = { type, state: currentState, timestamp: Date.now() };
+    const fullPayload = { type, state: currentState, fromController: isControllerWindow, timestamp: Date.now() };
 
     // 1. Direct window bridge
     try {
@@ -593,10 +597,26 @@ export default function App() {
   const sendTvState = useTvSender(tvConnected, stateRef);
   useTvReceiver(isTv, applyRemoteState);
 
-  // Nur am Handy: Google Cast laden, damit der Fernseher-Knopf erscheint
+  // Wurde die Seite über den QR-Code des Fernsehers geöffnet, wird sie zur Steuerung
   useEffect(() => {
-    if (compact && !isControllerWindow) startTvSender();
-  }, [compact, isControllerWindow]);
+    if (!isTv && !isControllerWindow) startPhoneLink();
+  }, [isTv, isControllerWindow]);
+
+  // Vollbild und Ton erlaubt der Browser am Fernseher erst nach einem Druck auf OK
+  useEffect(() => {
+    if (!isTv) return undefined;
+    const onConfirm = (e) => {
+      if (e.type === "keydown" && e.key !== "Enter") return;
+      unlockAudio();
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    };
+    document.addEventListener("click", onConfirm);
+    document.addEventListener("keydown", onConfirm);
+    return () => {
+      document.removeEventListener("click", onConfirm);
+      document.removeEventListener("keydown", onConfirm);
+    };
+  }, [isTv]);
 
   // Als Fernbedienung wird das Handy hochkant gehalten: Vollbild samt Querformat-Sperre verlassen
   useEffect(() => {
@@ -653,6 +673,10 @@ export default function App() {
       window.__dalliMainGetState = () => stateRef.current;
     }
 
+    // Ein Hauptfenster hört nur auf die Konsole. Zwei offene Hauptfenster (z. B. nach dem Scannen
+    // des QR-Codes am Fernseher) würden sich sonst endlos gegenseitig ihren Stand schicken.
+    const accepts = (payload) => payload.state && (isControllerWindow || payload.fromController);
+
     let ch = null;
     if (typeof window !== "undefined" && "BroadcastChannel" in window) {
       try {
@@ -665,7 +689,7 @@ export default function App() {
             if (!isControllerWindow) {
               ch.postMessage({ type: "STATE_SYNC", state: stateRef.current });
             }
-          } else if (data.state) {
+          } else if (accepts(data)) {
             applyRemoteState(data.state);
           }
         };
@@ -678,7 +702,7 @@ export default function App() {
 
     const onWindowMessage = (e) => {
       if (e.data && e.data.type === "DALLI_SYNC_MSG" && e.data.payload) {
-        if (e.data.payload.state) {
+        if (accepts(e.data.payload)) {
           applyRemoteState(e.data.payload.state);
         }
       }
@@ -686,7 +710,7 @@ export default function App() {
     window.addEventListener("message", onWindowMessage);
 
     const onStorage = (e) => {
-      if (e.key === STORAGE_KEY && e.newValue) {
+      if (isControllerWindow && e.key === STORAGE_KEY && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
           applyRemoteState(parsed);
@@ -804,7 +828,7 @@ export default function App() {
     if (isGameActive && nextUrl) new Image().src = nextUrl;
   }, [isGameActive, nextUrl]);
 
-  useWakeLock(isGameActive && !isControllerWindow && !isTv);
+  useWakeLock(isTv || (isGameActive && !isControllerWindow));
 
   // cleanup object URLs
   useEffect(() => {
@@ -1937,7 +1961,7 @@ export default function App() {
           </div>
         </div>
       ) : isTv && !isGameActive ? (
-        <TvWaiting teams={teams} />
+        <TvWaiting teams={teams} link={tv} />
       ) : !isGameActive ? (
         /* VIEW 2: START SCREEN */
         <div
@@ -1997,6 +2021,16 @@ export default function App() {
                   >
                     🖥️ Spielleiter-Konsole (Zweitfenster)
                   </button>
+
+                  {tv.status === "off" && (
+                    <button
+                      onClick={() => window.location.assign("?role=tv")}
+                      style={{ fontSize: "0.88rem", background: "#14532d", borderColor: "#16a34a", color: "#fff" }}
+                      title="Dieser Bildschirm zeigt das Spiel, gesteuert wird mit dem Handy"
+                    >
+                      📱 Mit dem Handy steuern
+                    </button>
+                  )}
                 </>
               )}
 
@@ -2033,39 +2067,38 @@ export default function App() {
                 gap: compact ? 14 : 24,
               }}
             >
-              {compact && tv.status !== "off" && (
+              {tv.status !== "off" && (
                 <div style={{ order: -1, display: "grid", gap: 8, background: "#131826", border: "1px solid rgba(74, 222, 128, 0.4)", borderRadius: 16, padding: 14 }}>
-                  {tvConnected ? (
-                    <>
-                      <strong style={{ color: "#4ade80" }}>📺 Verbunden mit {tv.name || "Fernseher"}</strong>
-                      <span style={{ fontSize: "0.88rem", color: "#cbd5e1" }}>
-                        Der Fernseher zeigt das Bild und den Punktestand. Nach dem Start wird das Handy zur Steuerung.
-                      </span>
-                      <button className="menu-btn" onClick={disconnectTv}>Trennen</button>
-                    </>
-                  ) : (
-                    <>
-                      <button className="menu-btn" onClick={connectTv} disabled={tv.status !== "ready"} style={{ background: "#14532d", borderColor: "#16a34a" }}>
-                        📺 {tv.status === "connecting" ? "Verbinde …" : "Mit Fernseher verbinden"}
-                      </button>
-                      <span style={{ fontSize: "0.88rem", color: "#cbd5e1" }}>
-                        {tv.status === "no-tv"
-                          ? "Kein Fernseher gefunden. Handy und Fernseher müssen im selben WLAN sein, der Fernseher muss Google Cast können."
-                          : "Der Fernseher zeigt dann das Bild, das Handy wird zur Steuerung."}
-                      </span>
-                    </>
-                  )}
+                  <strong style={{ color: tv.status === "connected" ? "#4ade80" : "#fbbf24" }}>
+                    📺 {tv.status === "connected" ? "Mit dem Fernseher verbunden" : tv.status === "lost" ? "Fernseher antwortet nicht" : "Verbinde mit dem Fernseher …"}
+                  </strong>
+                  <span style={{ fontSize: "0.88rem", color: "#cbd5e1" }}>
+                    {tv.status === "connected"
+                      ? "Der Fernseher zeigt das Bild und den Punktestand. Nach dem Start wird das Handy zur Steuerung."
+                      : "Die Spielseite muss auf dem Fernseher geöffnet bleiben. Sonst dort neu öffnen und den QR-Code noch einmal scannen."}
+                  </span>
+                  <button className="menu-btn" onClick={disconnectTv}>{tv.status === "connecting" ? "Abbrechen" : "Trennen"}</button>
                 </div>
               )}
 
-              {compact && !tvConnected && (
+              {compact && tv.status === "off" && (
+                <div style={{ order: -1, background: "#131826", border: "1px solid rgba(74, 222, 128, 0.4)", borderRadius: 16, padding: 14, fontSize: "0.9rem", color: "#cbd5e1" }}>
+                  <strong style={{ color: "#f1f5f9" }}>📺 Fernseher als Anzeige, Handy als Steuerung</strong>
+                  <ol style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+                    <li>Am Fernseher im Internet-Browser <strong style={{ color: "#a5b4fc", overflowWrap: "anywhere" }}>{pageAddress}</strong> öffnen.</li>
+                    <li>Den QR-Code auf dem Fernseher mit der Handykamera scannen.</li>
+                  </ol>
+                </div>
+              )}
+
+              {compact && tv.status === "off" && (
                 <div style={{ order: -1, background: "#131826", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 16, padding: 14 }}>
                   <button
                     onClick={() => setShowTvHelp((v) => !v)}
                     aria-expanded={showTvHelp}
                     style={{ width: "100%", background: "transparent", border: "none", justifyContent: "space-between", padding: 0 }}
                   >
-                    <span>{tvConfigured ? "Klappt nicht? Bildschirm spiegeln" : "📺 Auf den Fernseher spiegeln"}</span>
+                    <span>Fernseher ohne Browser? Bildschirm spiegeln</span>
                     <span>{showTvHelp ? "▲" : "▼"}</span>
                   </button>
                   {showTvHelp && (
@@ -3272,7 +3305,7 @@ export default function App() {
       ) : tvConnected ? (
         /* VIEW 4: HANDY ALS STEUERUNG, DER FERNSEHER ZEIGT DAS BILD */
         <PhoneRemote
-          tvName={tv.name}
+          lost={tv.status === "lost"}
           file={currentFile}
           solution={currentSolutionName}
           imageLabel={`Bild ${current + 1} von ${files.length}`}
@@ -3549,6 +3582,13 @@ export default function App() {
                 );
               })}
 
+              {isTv && tv.status === "lost" && (
+                <div style={{ gridColumn: "1 / -1", flexShrink: 0, marginTop: "auto", display: "flex", alignItems: "center", gap: 10, fontSize: "clamp(0.8rem, 1vw, 1.1rem)", color: "#fbbf24" }}>
+                  <TvQr url={tv.url} size="clamp(90px, 9vw, 170px)" />
+                  Handy nicht erreichbar. Zum Verbinden neu scannen.
+                </div>
+              )}
+
               {lastAward && !isTv && (
                 <button
                   onClick={undoLastAward}
@@ -3594,9 +3634,6 @@ export default function App() {
                   <button className="menu-btn" onClick={toggleFullscreen}>⛶ Vollbild</button>
                   <button className="menu-btn" onClick={openFinale}>🏆 Finale</button>
                   <button className="menu-btn" onClick={backToMenu}>🏠 Startseite</button>
-                  {(tv.status === "ready" || tv.status === "connecting") && (
-                    <button className="menu-btn" style={{ gridColumn: "1 / -1" }} onClick={connectTv}>📺 Mit Fernseher verbinden</button>
-                  )}
                   <button className="menu-btn" style={{ gridColumn: "1 / -1", background: "#312e81" }}>Weiterspielen</button>
                 </div>
               </div>

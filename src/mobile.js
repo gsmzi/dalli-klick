@@ -13,6 +13,8 @@ function useMedia(query) {
 
 // Handy, egal ob hochkant oder quer gehalten
 export const useCompact = () => useMedia("(max-width: 760px), (max-height: 520px)");
+// Browser auf Samsung-, LG- und Fire-TV-Geräten: Dort startet die Seite gleich als Anzeige für das Handy
+export const isTvBrowser = /SMART-TV|SmartTV|Web0S|NetCast|HbbTV|Android TV|GoogleTV|\bAFT[A-Z]/i.test(navigator.userAgent);
 export const usePortrait = () => useMedia("(orientation: portrait)");
 
 // Muss direkt aus einem Klick heraus aufgerufen werden. Android: Vollbild im Querformat.

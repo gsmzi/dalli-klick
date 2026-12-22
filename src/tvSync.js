@@ -4,7 +4,7 @@
 import { useCallback, useEffect } from "react";
 import { onTvMessage, sendToPhone, sendToTv, startTvReceiver } from "./tvLink.js";
 
-const PART_LENGTH = 40000; // Eine Cast-Nachricht darf höchstens 64 KB groß sein
+const PART_LENGTH = 40000; // Kleine Stücke, damit der Spielstand dazwischen nicht warten muss
 const TV_IMAGE_W = 1280;
 const TV_IMAGE_H = 720;
 const RETRY_MS = 8000;
@@ -120,7 +120,12 @@ export function useTvReceiver(active, applyState) {
         applyState({ isGameActive: false, showFinale: false });
       }
     });
-    startTvReceiver();
-    return stopListening;
+    startTvReceiver().catch((e) => console.error("Verbindung zum Handy nicht möglich:", e));
+    // Unvollständig angekommene Bilder nach einer Wartezeit neu anfordern
+    const retry = setInterval(() => latest && requestUploads(), 3000);
+    return () => {
+      clearInterval(retry);
+      stopListening();
+    };
   }, [active, applyState]);
 }

@@ -23,24 +23,17 @@ Der Workflow `.github/workflows/pages.yml` baut das Spiel bei jedem Push auf `ma
 
 ## Mit Handy und Fernseher
 
-### Handy als Steuerung (Google Cast)
+### Handy als Steuerung
 
-Der Fernseher zeigt das Bild und den Punktestand, das Handy zeigt die Lösung und alle Knöpfe. Geht mit Chrome auf Android und einem Fernseher, der Google Cast unterstützt. Auf dem iPhone gibt es das in keinem Browser.
+Der Fernseher zeigt das Bild und den Punktestand, das Handy zeigt die Lösung und alle Knöpfe. Geht mit Android und iPhone, ohne App und ohne Anmeldung. Der Fernseher braucht einen Internet-Browser, sonst geht auch ein PC am Fernseher.
 
-1. Handy und Fernseher ins selbe WLAN bringen und die Spielseite am Handy in Chrome öffnen.
-2. „📺 Mit Fernseher verbinden“ antippen und den Fernseher auswählen.
-3. Spiel starten. „Aufdecken“ zeigt den nächsten Schritt, ein Tipp auf ein Team vergibt die Punkte. Die Töne kommen vom Fernseher.
+1. Am Fernseher im Browser die Spielseite öffnen. Samsung, LG und Fire TV zeigen gleich den QR-Code. An anderen Geräten „📱 Mit dem Handy steuern“ anklicken oder `?role=tv` an die Adresse hängen.
+2. Am Fernseher einmal OK drücken: Das schaltet Vollbild und Ton ein.
+3. Den QR-Code mit der Handykamera scannen und auf dem Handy das Spiel starten. „Aufdecken“ zeigt den nächsten Schritt, ein Tipp auf ein Team vergibt die Punkte.
 
-Wird die Verbindung getrennt, läuft das Spiel mit demselben Stand auf dem Handy weiter. Eigene Bilder schickt das Handy verkleinert an den Fernseher.
+Bricht die Verbindung ab, verbindet sich das Handy von selbst neu. Klappt das nicht, zeigt der Fernseher wieder den QR-Code. Nach „Trennen“ läuft das Spiel mit demselben Stand auf dem Handy weiter. Es steuert immer das Handy, das zuletzt gescannt hat.
 
-**Einmalig einrichten:** Google verlangt eine Anmeldung des Spiels.
-
-1. In der [Google Cast SDK Developer Console](https://cast.google.com/publish) registrieren (5 US-Dollar Gebühr).
-2. Eine neue Anwendung vom Typ „Custom Receiver“ anlegen, als Adresse `https://<benutzer>.github.io/<repository>/?role=tv`.
-3. Die Anwendung veröffentlichen. Zum Testen vorher reicht es, den Fernseher dort mit seiner Seriennummer als Testgerät einzutragen.
-4. Die angezeigte App-ID in `src/castConfig.js` eintragen und pushen. Ohne App-ID erscheint der Knopf nicht, und es wird nichts von Google geladen.
-
-Zum Ausprobieren ohne Fernseher `npm run dev` starten und zwei Tabs öffnen: `/?cast-sim` in Handygröße und `/?role=tv&cast-sim` als Fernseher.
+**Technik:** GitHub Pages liefert nur Dateien aus, deshalb vermitteln zwei öffentliche MQTT-Dienste gleichzeitig (HiveMQ und EMQX, Liste in `src/tvLink.js`). Spielstand, Teamnamen und eigene Bilder sind Ende-zu-Ende verschlüsselt, der Schlüssel steht nur im QR-Code. Beide Dienste sind für Tests gedacht und garantieren keine Verfügbarkeit. Gebraucht werden Internet und die Ports 8884 oder 8084, die in Schul- und Firmennetzen gesperrt sein können.
 
 ### Bildschirm spiegeln
 
