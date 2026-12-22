@@ -105,7 +105,7 @@ function Confetti() {
   );
 }
 
-export default function Finale({ teams, imagesPlayed, onClose, onNewGame }) {
+export default function Finale({ compact = false, teams, imagesPlayed, onClose, onNewGame }) {
   const ranked = useMemo(() => rankTeams(teams), [teams]);
   const winners = ranked.filter((t) => t.rank === 1);
   const isTie = winners.length > 1;
@@ -126,8 +126,8 @@ export default function Finale({ teams, imagesPlayed, onClose, onNewGame }) {
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        gap: 24,
-        padding: 24,
+        gap: compact ? 8 : 24,
+        padding: compact ? 8 : 24,
         overflow: "hidden",
         animation: "finaleFadeIn 0.5s ease-out",
       }}
@@ -138,14 +138,14 @@ export default function Finale({ teams, imagesPlayed, onClose, onNewGame }) {
         <div style={{ fontSize: "clamp(1rem, 2vw, 1.3rem)", color: "#a5b4fc", fontWeight: 700, letterSpacing: 2 }}>
           🏁 FINALE · {imagesPlayed} {imagesPlayed === 1 ? "Bild" : "Bilder"} gespielt
         </div>
-        <h1 style={{ margin: "8px 0 0", fontSize: "clamp(2.2rem, 6vw, 4.5rem)", lineHeight: 1.1, color: "#fff" }}>
+        <h1 style={{ margin: compact ? 0 : "8px 0 0", fontSize: compact ? "1.7rem" : "clamp(2.2rem, 6vw, 4.5rem)", lineHeight: 1.1, color: "#fff" }}>
           {isTie
             ? `🤝 Gleichstand: ${winners.map((t) => t.name).join(" & ")}!`
             : `🏆 ${winners[0]?.name} gewinnt!`}
         </h1>
       </div>
 
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 18, position: "relative" }}>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: compact ? 8 : 18, position: "relative" }}>
         {podiumOrder.map((t, i) => {
           const style = PODIUM_STYLE[t.rank] || PODIUM_STYLE[3];
           return (
@@ -153,15 +153,15 @@ export default function Finale({ teams, imagesPlayed, onClose, onNewGame }) {
               key={t.key}
               style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "clamp(110px, 16vw, 190px)" }}
             >
-              <div style={{ fontSize: "clamp(2rem, 4vw, 3rem)" }}>{style.medal}</div>
-              <div style={{ fontSize: "clamp(1.2rem, 2.5vw, 1.8rem)", fontWeight: 800, color: t.color || "#fff" }}>{t.name}</div>
-              <div style={{ fontSize: "clamp(1.6rem, 3.5vw, 2.6rem)", fontWeight: 900, color: style.color, marginBottom: 8 }}>
+              <div style={{ fontSize: compact ? "1.5rem" : "clamp(2rem, 4vw, 3rem)", lineHeight: 1.2 }}>{style.medal}</div>
+              <div style={{ fontSize: compact ? "1rem" : "clamp(1.2rem, 2.5vw, 1.8rem)", lineHeight: 1.25, fontWeight: 800, color: t.color || "#fff" }}>{t.name}</div>
+              <div style={{ fontSize: compact ? "1.3rem" : "clamp(1.6rem, 3.5vw, 2.6rem)", lineHeight: 1.25, fontWeight: 900, color: style.color, marginBottom: compact ? 4 : 8 }}>
                 {t.score} Pkt
               </div>
               <div
                 style={{
                   width: "100%",
-                  height: style.height,
+                  height: compact ? `${Math.round(style.height / 10)}vh` : style.height,
                   background: `linear-gradient(180deg, ${style.color} 0%, rgba(15, 23, 42, 0.9) 100%)`,
                   borderRadius: "12px 12px 0 0",
                   display: "grid",

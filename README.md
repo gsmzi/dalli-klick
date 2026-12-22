@@ -21,6 +21,14 @@ Danach `dist/index.html` im Browser öffnen (die Bilder liegen in `dist/bilder`)
 
 Der Workflow `.github/workflows/pages.yml` baut das Spiel bei jedem Push auf `main` und veröffentlicht es. Einmalig nötig: im Repository unter *Settings → Pages* bei *Source* „GitHub Actions“ wählen. Danach läuft es unter `https://<benutzer>.github.io/<repository>/`.
 
+## Mit Handy und Fernseher
+
+1. Die Spielseite am Handy öffnen. Kleine Bildschirme bekommen automatisch eine Ansicht zum Antippen.
+2. Handy und Fernseher ins selbe WLAN bringen und den Bildschirm spiegeln. Android: „Smart View“, „Bildschirm übertragen“ oder „Streamen“. iPhone: „Bildschirmsynchronisierung“ (braucht AirPlay oder Apple TV).
+3. Spiel starten und das Handy quer halten. Aufs Bild tippen deckt auf, auf ein Team tippen vergibt die Punkte, ☰ öffnet das Spielmenü.
+
+Für Vollbild auf dem iPhone in Safari „Teilen“ → „Zum Home-Bildschirm“ wählen und das Spiel von dort starten. Da der Fernseher dasselbe zeigt wie das Handy, erscheint die Lösung dort erst, wenn das Bild ganz aufgedeckt ist.
+
 ## Spielablauf
 
 1. Auf der Startseite Modus, Schritte und Teams einstellen und „Spiel jetzt starten“ klicken.

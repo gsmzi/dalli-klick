@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { bilderList } from "virtual:bilder-list";
 import Finale from "./Finale.jsx";
+import { useCompact, usePortrait, enterMobileFullscreen, useWakeLock } from "./mobile.js";
 import { unlockAudio, playStep, playSolve, playAward, playFinale } from "./sounds.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -446,7 +447,11 @@ export default function App() {
   const [hasStartedBefore, setHasStartedBefore] = useState(() => pick(saved, "hasStartedBefore", "boolean", false));
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [showSolutionModal, setShowSolutionModal] = useState(false);
-  const [showHelp, setShowHelp] = useState(true);
+  const compact = useCompact();
+  const portrait = usePortrait();
+  const [showHelp, setShowHelp] = useState(!compact);
+  const [showTvHelp, setShowTvHelp] = useState(false);
+  const [showGameMenu, setShowGameMenu] = useState(false);
   const [showThumbs, setShowThumbs] = useState(false);
   const [showFinale, setShowFinale] = useState(false);
   const [autoPaused, setAutoPaused] = useState(false);
@@ -766,6 +771,14 @@ export default function App() {
       cancelled = true;
     };
   }, [files, current]);
+
+  // Nächstes Bild vorladen, damit es im WLAN oder Mobilfunk ohne Wartezeit erscheint
+  const nextUrl = nextFile?.url;
+  useEffect(() => {
+    if (isGameActive && nextUrl) new Image().src = nextUrl;
+  }, [isGameActive, nextUrl]);
+
+  useWakeLock(isGameActive && !isControllerWindow);
 
   // cleanup object URLs
   useEffect(() => {
@@ -1376,6 +1389,7 @@ export default function App() {
   };
 
   const resumeGame = () => {
+    if (compact) enterMobileFullscreen();
     setIsGameActive(true);
     setHasStartedBefore(true);
     stateRef.current.isGameActive = true;
@@ -1388,6 +1402,7 @@ export default function App() {
     if (hasScores && !window.confirm("Neues Spiel starten? Der bisherige Punktestand wird auf 0 gesetzt.")) {
       return;
     }
+    if (compact) enterMobileFullscreen();
     const clearedTeams = teams.map((t) => makeTeam(t.key, t.name, 0));
     setTeams(clearedTeams);
     stateRef.current.teams = clearedTeams;
@@ -1408,6 +1423,13 @@ export default function App() {
     stateRef.current.lastAward = null;
     stateRef.current.isGameActive = true;
     stateRef.current.hasStartedBefore = true;
+    publishSync("ACTION_EXECUTE");
+  };
+
+  const backToMenu = () => {
+    setShowGameMenu(false);
+    setIsGameActive(false);
+    stateRef.current.isGameActive = false;
     publishSync("ACTION_EXECUTE");
   };
 
@@ -1458,7 +1480,8 @@ export default function App() {
           {files.map((f, i) => (
             <div key={f.url + i} className="print-card">
               <span className="print-number">#{i + 1}</span>
-              <img src={f.url} alt={f.name} className="print-img" />
+              {/* Erst laden, wenn die Liste geöffnet wird: spart beim Start rund 13 MB */}
+              <img loading={showSolutionModal ? "eager" : "lazy"} src={f.url} alt={f.name} className="print-img" />
               <div className="print-title">{formatImageName(f.name)}</div>
             </div>
           ))}
@@ -1900,11 +1923,11 @@ export default function App() {
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
-              padding: "16px 28px",
+              padding: compact ? "10px 16px" : "16px 28px",
               background: "rgba(15, 23, 42, 0.85)",
               backdropFilter: "blur(12px)",
               borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-              position: "sticky",
+              position: compact ? "static" : "sticky",
               top: 0,
               zIndex: 20,
               flexWrap: "wrap",
@@ -1924,30 +1947,25 @@ export default function App() {
             </div>
 
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <button
-                onClick={() => setShowSolutionModal(true)}
-                style={{
-                  fontSize: "0.88rem",
-                  background: "#1e293b",
-                  borderColor: "#6366f1",
-                  color: "#e0e7ff",
-                }}
-              >
-                📋 Spielleiter-Lösungsliste
-              </button>
+              {/* Am Handy gibt es kein Zweitfenster, und die Lösungsliste wäre auf dem Fernseher zu sehen */}
+              {!compact && (
+                <>
+                  <button
+                    onClick={() => setShowSolutionModal(true)}
+                    style={{ fontSize: "0.88rem", background: "#1e293b", borderColor: "#6366f1", color: "#e0e7ff" }}
+                  >
+                    📋 Spielleiter-Lösungsliste
+                  </button>
 
-              <button
-                onClick={openControllerWindow}
-                style={{
-                  fontSize: "0.88rem",
-                  background: "#312e81",
-                  borderColor: "#818cf8",
-                  color: "#fff",
-                }}
-                title="Öffnet ein zweites Steuerungs-Fenster für den Moderator"
-              >
-                🖥️ Spielleiter-Konsole (Zweitfenster)
-              </button>
+                  <button
+                    onClick={openControllerWindow}
+                    style={{ fontSize: "0.88rem", background: "#312e81", borderColor: "#818cf8", color: "#fff" }}
+                    title="Öffnet ein zweites Steuerungs-Fenster für den Moderator"
+                  >
+                    🖥️ Spielleiter-Konsole (Zweitfenster)
+                  </button>
+                </>
+              )}
 
               <button
                 onClick={() => setShowHelp(!showHelp)}
@@ -1968,17 +1986,47 @@ export default function App() {
             style={{
               flex: 1,
               display: "grid",
+              gridTemplateColumns: "minmax(0, 1fr)",
               placeItems: "center",
-              padding: "24px 16px",
+              padding: compact ? "14px 12px" : "24px 16px",
             }}
           >
             <div
+              className="start-stack"
               style={{
                 width: "min(960px, 100%)",
                 display: "grid",
-                gap: 24,
+                gridTemplateColumns: "minmax(0, 1fr)",
+                gap: compact ? 14 : 24,
               }}
             >
+              {compact && (
+                <div style={{ order: -1, background: "#131826", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 16, padding: 14 }}>
+                  <button
+                    onClick={() => setShowTvHelp((v) => !v)}
+                    aria-expanded={showTvHelp}
+                    style={{ width: "100%", background: "transparent", border: "none", justifyContent: "space-between", padding: 0 }}
+                  >
+                    <span>📺 Auf den Fernseher spiegeln</span>
+                    <span>{showTvHelp ? "▲" : "▼"}</span>
+                  </button>
+                  {showTvHelp && (
+                    <div style={{ fontSize: "0.88rem", color: "#cbd5e1", marginTop: 10 }}>
+                      <p style={{ margin: "0 0 8px" }}>Handy und Fernseher müssen im selben WLAN sein.</p>
+                      <p style={{ margin: "0 0 8px" }}>
+                        <strong>Android:</strong> Schnelleinstellungen öffnen und „Smart View“, „Bildschirm übertragen“ oder „Streamen“ antippen, dann den Fernseher wählen.
+                      </p>
+                      <p style={{ margin: "0 0 8px" }}>
+                        <strong>iPhone:</strong> Kontrollzentrum öffnen, „Bildschirmsynchronisierung“ antippen, Fernseher wählen (braucht AirPlay oder Apple TV). Für Vollbild vorher in Safari über „Teilen“ → „Zum Home-Bildschirm“ und das Spiel von dort starten.
+                      </p>
+                      <p style={{ margin: 0 }}>
+                        Danach das Spiel starten und das Handy quer halten. Der Fernseher zeigt dasselbe wie das Handy, deshalb steht die Lösung erst nach dem Auflösen da.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Help / Game Rules Card */}
               {showHelp && (
                 <div
@@ -2664,7 +2712,8 @@ export default function App() {
                   background: "linear-gradient(180deg, #1e1b4b 0%, #131826 100%)",
                   border: "1px solid rgba(99, 102, 241, 0.4)",
                   borderRadius: 20,
-                  padding: "28px 24px",
+                  order: compact ? -2 : 0,
+                  padding: compact ? "18px 14px" : "28px 24px",
                   display: "grid",
                   placeItems: "center",
                   textAlign: "center",
@@ -2748,6 +2797,11 @@ export default function App() {
                 </div>
 
                 {/* Controls Cheatsheet Bar */}
+                {compact ? (
+                  <div style={{ fontSize: "0.85rem", color: "#cbd5e1" }}>
+                    👆 Aufs Bild tippen deckt auf, auf ein Team tippen vergibt die Punkte.
+                  </div>
+                ) : (
                 <div
                   style={{
                     background: "rgba(15, 23, 42, 0.75)",
@@ -2772,6 +2826,7 @@ export default function App() {
                   <span><kbd>F</kbd> Vollbild</span>
                   <span><kbd>Strg</kbd>+<kbd>Z</kbd> Punkte rückgängig</span>
                 </div>
+                )}
               </div>
             </div>
 
@@ -3156,8 +3211,11 @@ export default function App() {
         </div>
       ) : (
         /* VIEW 3: ACTIVE IN-GAME SCREEN (BEAMER / MAIN) */
-        <div style={{ height: "100vh", display: "grid", gridTemplateRows: "auto 1fr", background: "#0c0e14" }}>
-          <header
+        <div
+          className="game-root"
+          style={{ display: "grid", gridTemplateRows: compact ? "minmax(0, 1fr)" : "auto minmax(0, 1fr)", background: "#0c0e14" }}
+        >
+          {!compact && <header
             style={{
               display: "flex",
               gap: 6,
@@ -3172,11 +3230,7 @@ export default function App() {
             }}
           >
             <button
-              onClick={() => {
-                setIsGameActive(false);
-                stateRef.current.isGameActive = false;
-                publishSync("ACTION_EXECUTE");
-              }}
+              onClick={backToMenu}
               style={{ ...headerBtn, color: "#cbd5e1" }}
               title="Zurück zum Startbildschirm & Einstellungen"
             >
@@ -3234,11 +3288,54 @@ export default function App() {
                 🏆 Finale
               </button>
             </div>
-          </header>
+          </header>}
 
-          <div style={{ position: "relative", display: "grid", gridTemplateColumns: "1fr clamp(210px, 19vw, 330px)", minHeight: 0 }}>
-            {/* Interactive Game Canvas */}
-            <div style={{ position: "relative", background: "#0b0e14", minWidth: 0, minHeight: 0 }}>
+          <div
+            style={{
+              position: "relative",
+              display: "grid",
+              minHeight: 0,
+              gridTemplateColumns: !compact
+                ? "minmax(0, 1fr) clamp(210px, 19vw, 330px)"
+                : portrait
+                ? "minmax(0, 1fr)"
+                : "56px minmax(0, 1fr) clamp(170px, 25vw, 230px)",
+              gridTemplateRows: compact && portrait ? "minmax(0, 1fr) auto auto" : "minmax(0, 1fr)",
+            }}
+          >
+            {/* Handy: schmale Leiste mit den wichtigsten Knöpfen */}
+            {compact && (
+              <nav
+                style={{
+                  order: portrait ? 3 : 0,
+                  display: "flex",
+                  flexDirection: portrait ? "row" : "column",
+                  justifyContent: "space-between",
+                  gap: 6,
+                  padding: 6,
+                  background: "#0f172a",
+                }}
+              >
+                <button className="touch-btn" onClick={() => setShowGameMenu(true)} aria-label="Spielmenü">☰</button>
+                {autoInterval > 0 && (
+                  <button className="touch-btn" onClick={toggleAutoPause} aria-label={autoPaused ? "Automatik fortsetzen" : "Automatik pausieren"}>
+                    {autoPaused ? "▶" : "⏸"}
+                  </button>
+                )}
+                <button className="touch-btn" onClick={solveRound} disabled={stepIndex >= stepsTotal} aria-label="Bild auflösen">💡</button>
+                <button className="touch-btn" onClick={nextImage} aria-label={isLastImage ? "Zum Finale" : "Nächstes Bild"}>
+                  {isLastImage ? "🏆" : "⏭"}
+                </button>
+              </nav>
+            )}
+
+            {/* Interactive Game Canvas: Antippen deckt den nächsten Schritt auf */}
+            <div
+              onClick={(e) => {
+                if (compact || e.nativeEvent.pointerType === "touch") advance();
+              }}
+              style={{ order: compact ? 1 : 0, position: "relative", background: "#0b0e14", minWidth: 0, minHeight: 0, overflow: "hidden" }}
+            >
               <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block" }} />
             </div>
 
@@ -3247,17 +3344,21 @@ export default function App() {
               style={{
                 background: "#0f1422",
                 borderLeft: "1px solid rgba(255,255,255,0.08)",
-                padding: 12,
-                display: "flex",
+                order: compact ? 2 : 0,
+                padding: compact ? 8 : 12,
+                display: compact && (portrait || teams.length > 3) ? "grid" : "flex",
+                alignContent: "start",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
                 flexDirection: "column",
-                gap: 10,
+                gap: compact ? 6 : 10,
                 overflowY: "auto",
+                maxHeight: compact && portrait ? "45vh" : undefined,
               }}
             >
               {showHud && (
-                <div style={{ background: "#151b2c", borderRadius: 12, padding: "10px 12px", border: "1px solid rgba(255,255,255,0.06)" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", color: "#94a3b8" }}>
-                    <span>Schritt {stepIndex} / {stepsTotal}</span>
+                <div style={{ gridColumn: "1 / -1", flexShrink: 0, background: "#151b2c", borderRadius: 12, padding: compact ? "6px 10px" : "10px 12px", border: "1px solid rgba(255,255,255,0.06)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: compact ? "0.75rem" : "0.85rem", color: "#94a3b8" }}>
+                    <span>{compact ? `Bild ${current + 1}/${files.length} · ${stepIndex}/${stepsTotal}` : `Schritt ${stepIndex} / ${stepsTotal}`}</span>
                     {autoInterval > 0 && stepIndex < stepsTotal && !lastAward && (
                       <span style={{ color: autoPaused ? "#fbbf24" : "#4ade80" }}>{autoPaused ? "⏸ Pause" : "⏱ Auto"}</span>
                     )}
@@ -3278,6 +3379,26 @@ export default function App() {
                 </div>
               )}
 
+              {/* Am Handy gibt es keine Konsole: Lösung zeigen, sobald das Bild ganz aufgedeckt ist */}
+              {compact && stepIndex >= stepsTotal && (
+                <div
+                  style={{
+                    gridColumn: "1 / -1",
+                    flexShrink: 0,
+                    padding: "6px 10px",
+                    borderRadius: 12,
+                    background: "#312e81",
+                    border: "1px solid #818cf8",
+                    fontSize: "1.05rem",
+                    fontWeight: 800,
+                    lineHeight: 1.2,
+                    overflowWrap: "break-word",
+                  }}
+                >
+                  {currentSolutionName}
+                </div>
+              )}
+
               {teams.map((t, i) => {
                 const isWinner = lastAward && lastAward.teamIdx === i;
                 return (
@@ -3290,7 +3411,8 @@ export default function App() {
                       display: "block",
                       textAlign: "left",
                       width: "100%",
-                      padding: "10px 12px",
+                      flexShrink: 0,
+                      padding: compact ? "6px 10px" : "10px 12px",
                       borderRadius: 12,
                       background: isWinner ? `${t.color}33` : "#151b2c",
                       border: `2px solid ${isWinner ? t.color : "rgba(255,255,255,0.06)"}`,
@@ -3312,13 +3434,13 @@ export default function App() {
                       >
                         {t.name}
                       </span>
-                      <kbd style={{ flexShrink: 0 }}>{t.key}</kbd>
+                      {!compact && <kbd style={{ flexShrink: 0 }}>{t.key}</kbd>}
                     </div>
                     <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
                       <span
                         key={t._lastAward}
                         style={{
-                          fontSize: "clamp(2rem, 3.6vw, 3.4rem)",
+                          fontSize: compact ? "1.7rem" : "clamp(2rem, 3.6vw, 3.4rem)",
                           fontWeight: 900,
                           color: "#f8fafc",
                           display: "inline-block",
@@ -3337,7 +3459,15 @@ export default function App() {
               {lastAward && (
                 <button
                   onClick={undoLastAward}
-                  style={{ ...headerBtn, background: "#450a0a", borderColor: "#991b1b", color: "#fecaca" }}
+                  style={{
+                    ...headerBtn,
+                    background: "#450a0a",
+                    borderColor: "#991b1b",
+                    color: "#fecaca",
+                    gridColumn: "1 / -1",
+                    flexShrink: 0,
+                    ...(compact ? { padding: "9px" } : {}),
+                  }}
                   title="Punktevergabe rückgängig machen (Strg+Z)"
                 >
                   ↩ Rückgängig
@@ -3345,8 +3475,40 @@ export default function App() {
               )}
             </aside>
 
+            {compact && showGameMenu && (
+              <div
+                onClick={() => setShowGameMenu(false)}
+                style={{ position: "absolute", inset: 0, zIndex: 35, background: "rgba(0,0,0,0.75)", display: "grid", placeItems: "center", padding: 12 }}
+              >
+                <div
+                  role="dialog"
+                  aria-label="Spielmenü"
+                  onClick={() => setShowGameMenu(false)}
+                  style={{
+                    width: "min(520px, 100%)",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    gap: 8,
+                    padding: 12,
+                    background: "#131826",
+                    border: "1px solid rgba(255,255,255,0.15)",
+                    borderRadius: 16,
+                  }}
+                >
+                  <button className="menu-btn" onClick={prevStep}>◀ Schritt zurück</button>
+                  <button className="menu-btn" onClick={resetRound}>↺ Neu verdecken</button>
+                  <button className="menu-btn" onClick={toggleSound}>{soundOn ? "🔊 Ton ist an" : "🔇 Ton ist aus"}</button>
+                  <button className="menu-btn" onClick={toggleFullscreen}>⛶ Vollbild</button>
+                  <button className="menu-btn" onClick={openFinale}>🏆 Finale</button>
+                  <button className="menu-btn" onClick={backToMenu}>🏠 Startseite</button>
+                  <button className="menu-btn" style={{ gridColumn: "1 / -1", background: "#312e81" }}>Weiterspielen</button>
+                </div>
+              </div>
+            )}
+
             {showFinale && (
               <Finale
+                compact={compact}
                 teams={teams}
                 imagesPlayed={current + 1}
                 onClose={closeFinale}

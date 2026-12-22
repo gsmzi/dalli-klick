@@ -242,3 +242,33 @@ kbd {
   from { transform: scaleY(0); }
   to { transform: scaleY(1); }
 }
+
+/* Spielansicht: dvh berücksichtigt die ein- und ausfahrende Adressleiste am Handy */
+.game-root {
+  height: 100vh;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  touch-action: manipulation;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.start-stack > div {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.touch-btn {
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 1.25rem;
+  background: #1e293b;
+}
+
+.menu-btn {
+  min-height: 46px;
+  background: #1e293b;
+}
