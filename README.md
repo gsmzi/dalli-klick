@@ -74,6 +74,8 @@ Punktestand, Bildreihenfolge und Einstellungen bleiben beim Neuladen der Seite e
 - **Zoom-out**: startet stark vergrößert und zoomt heraus
 - **Nur Unschärfe**: ganzes Bild, grob verpixelt, wird schärfer
 
+Mit **Zufalls-Mix** lassen sich mehrere Aufdeckarten auswählen, sodass für jedes Bild zufällig eine davon angewendet wird.
+
 ## Eigene Bilder
 
 - Im Spiel über „Eigene Bilder hochladen“ (gelten nur bis zum Neuladen), oder

@@ -436,6 +436,26 @@ const REVEAL_MODES = [
   },
 ];
 
+const ALL_REVEAL_MODE_IDS = REVEAL_MODES.map((m) => m.id);
+const VALID_REVEAL_MODE_IDS = new Set(ALL_REVEAL_MODE_IDS);
+
+function normalizeSelectedRevealModes(list) {
+  if (!Array.isArray(list)) return [...ALL_REVEAL_MODE_IDS];
+  const unique = new Set(list.filter((id) => VALID_REVEAL_MODE_IDS.has(id)));
+  const ordered = ALL_REVEAL_MODE_IDS.filter((id) => unique.has(id));
+  return ordered.length ? ordered : [...ALL_REVEAL_MODE_IDS];
+}
+
+function pickRandomRevealMode(modes, excludeMode = null) {
+  const valid = normalizeSelectedRevealModes(modes);
+  if (valid.length <= 1) return valid[0] || "GRID_RANDOM";
+  const pool =
+    excludeMode && valid.length >= 3
+      ? valid.filter((id) => id !== excludeMode)
+      : valid;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
 const headerBtn = {
   fontSize: "0.8rem",
   padding: "4px 9px",
@@ -554,7 +574,16 @@ export default function App() {
 
   // settings
   const [tileN, setTileN] = useState(() => pick(saved, "tileN", "number", 18));
-  const [revealMode, setRevealMode] = useState(() => pick(saved, "revealMode", "string", "GRID_RANDOM"));
+  const [revealMode, setRevealMode] = useState(() => {
+    const m = pick(saved, "revealMode", "string", "GRID_RANDOM");
+    return VALID_REVEAL_MODE_IDS.has(m) ? m : "GRID_RANDOM";
+  });
+  const [randomModeEnabled, setRandomModeEnabled] = useState(() =>
+    pick(saved, "randomModeEnabled", "boolean", false)
+  );
+  const [selectedRevealModes, setSelectedRevealModes] = useState(() =>
+    normalizeSelectedRevealModes(saved?.selectedRevealModes)
+  );
   const [spiralDirection, setSpiralDirection] = useState(() => pick(saved, "spiralDirection", "string", "outside-in"));
   const [wedgeSegments, setWedgeSegments] = useState(() => pick(saved, "wedgeSegments", "number", 18));
   const [stepsTotal, setStepsTotal] = useState(() => pick(saved, "stepsTotal", "number", 20));
@@ -591,6 +620,8 @@ export default function App() {
     teams,
     lastAward,
     revealMode,
+    randomModeEnabled,
+    selectedRevealModes,
     spiralDirection,
     wedgeSegments,
     disturb,
@@ -614,7 +645,15 @@ export default function App() {
     if (typeof remoteState.stepsTotal === "number") setStepsTotal(remoteState.stepsTotal);
     if (Array.isArray(remoteState.teams)) setTeams(remoteState.teams);
     if (remoteState.lastAward !== undefined) setLastAward(remoteState.lastAward);
-    if (remoteState.revealMode) setRevealMode(remoteState.revealMode);
+    if (remoteState.revealMode && VALID_REVEAL_MODE_IDS.has(remoteState.revealMode)) {
+      setRevealMode(remoteState.revealMode);
+    }
+    if (typeof remoteState.randomModeEnabled === "boolean") {
+      setRandomModeEnabled(remoteState.randomModeEnabled);
+    }
+    if (Array.isArray(remoteState.selectedRevealModes)) {
+      setSelectedRevealModes(normalizeSelectedRevealModes(remoteState.selectedRevealModes));
+    }
     if (remoteState.spiralDirection) setSpiralDirection(remoteState.spiralDirection);
     if (typeof remoteState.wedgeSegments === "number") setWedgeSegments(remoteState.wedgeSegments);
     if (typeof remoteState.disturb === "number") setDisturb(remoteState.disturb);
@@ -835,6 +874,8 @@ export default function App() {
     teams,
     lastAward,
     revealMode,
+    randomModeEnabled,
+    selectedRevealModes,
     spiralDirection,
     wedgeSegments,
     disturb,
@@ -942,6 +983,16 @@ export default function App() {
     publishSync("ACTION_SOLVE");
   }, [stepsTotal, publishSync]);
 
+  const rollRevealModeIfRandom = useCallback((excludeCurrent = true) => {
+    if (!stateRef.current.randomModeEnabled) return;
+    const nextMode = pickRandomRevealMode(
+      stateRef.current.selectedRevealModes,
+      excludeCurrent ? stateRef.current.revealMode : null
+    );
+    setRevealMode(nextMode);
+    stateRef.current.revealMode = nextMode;
+  }, []);
+
   const resetRound = useCallback(() => {
     setStepIndex(0);
     setSeed((x) => x + 1);
@@ -951,8 +1002,9 @@ export default function App() {
     stateRef.current.lastAward = null;
     setAutoPaused(false);
     stateRef.current.autoPaused = false;
+    rollRevealModeIfRandom(true);
     publishSync("ACTION_RESET_ROUND");
-  }, [publishSync]);
+  }, [publishSync, rollRevealModeIfRandom]);
 
   const openFinale = useCallback(() => {
     setShowFinale(true);
@@ -987,8 +1039,9 @@ export default function App() {
     stateRef.current.lastAward = null;
     setAutoPaused(false);
     stateRef.current.autoPaused = false;
+    rollRevealModeIfRandom(true);
     publishSync("ACTION_NEXT_IMAGE");
-  }, [current, files.length, publishSync, openFinale]);
+  }, [current, files.length, publishSync, openFinale, rollRevealModeIfRandom]);
 
   const selectImage = useCallback((idx) => {
     setCurrent(idx);
@@ -1004,8 +1057,9 @@ export default function App() {
     stateRef.current.hasStartedBefore = true;
     setAutoPaused(false);
     stateRef.current.autoPaused = false;
+    rollRevealModeIfRandom(true);
     publishSync("ACTION_SET_IMAGE");
-  }, [publishSync]);
+  }, [publishSync, rollRevealModeIfRandom]);
 
   const awardTeam = useCallback((teamIdx) => {
     // Pro Bild nur eine Punktevergabe; Korrektur über "Rückgängig"
@@ -1439,6 +1493,7 @@ export default function App() {
     stateRef.current.current = 0;
     stateRef.current.stepIndex = 0;
     stateRef.current.hasStartedBefore = false;
+    rollRevealModeIfRandom(false);
     publishSync("ACTION_EXECUTE");
   };
 
@@ -1470,6 +1525,7 @@ export default function App() {
     stateRef.current.current = 0;
     stateRef.current.stepIndex = 0;
     stateRef.current.hasStartedBefore = false;
+    rollRevealModeIfRandom(false);
     publishSync("ACTION_EXECUTE");
   };
 
@@ -1485,6 +1541,7 @@ export default function App() {
     stateRef.current.current = 0;
     stateRef.current.stepIndex = 0;
     stateRef.current.hasStartedBefore = false;
+    rollRevealModeIfRandom(false);
     publishSync("ACTION_EXECUTE");
   };
 
@@ -1554,6 +1611,7 @@ export default function App() {
     stateRef.current.lastAward = null;
     stateRef.current.isGameActive = true;
     stateRef.current.hasStartedBefore = true;
+    rollRevealModeIfRandom(false);
     publishSync("ACTION_EXECUTE");
   };
 
@@ -1592,10 +1650,62 @@ export default function App() {
     publishSync("ACTION_EXECUTE");
   };
 
-  const revealModeLabel =
+  const setRandomMode = (enabled) => {
+    setRandomModeEnabled(enabled);
+    stateRef.current.randomModeEnabled = enabled;
+    if (enabled) {
+      const pool = normalizeSelectedRevealModes(stateRef.current.selectedRevealModes);
+      if (!pool.includes(stateRef.current.revealMode)) {
+        const nextMode = pickRandomRevealMode(pool);
+        setRevealMode(nextMode);
+        stateRef.current.revealMode = nextMode;
+      }
+    }
+    publishSync("ACTION_EXECUTE");
+  };
+
+  const toggleRevealModeInMix = (modeId) => {
+    const currentPool = normalizeSelectedRevealModes(stateRef.current.selectedRevealModes);
+    let nextPool;
+    if (currentPool.includes(modeId)) {
+      if (currentPool.length <= 1) return;
+      nextPool = currentPool.filter((id) => id !== modeId);
+    } else {
+      nextPool = ALL_REVEAL_MODE_IDS.filter((id) => id === modeId || currentPool.includes(id));
+    }
+    setSelectedRevealModes(nextPool);
+    stateRef.current.selectedRevealModes = nextPool;
+    if (!nextPool.includes(stateRef.current.revealMode)) {
+      const nextMode = pickRandomRevealMode(nextPool);
+      setRevealMode(nextMode);
+      stateRef.current.revealMode = nextMode;
+    }
+    publishSync("ACTION_EXECUTE");
+  };
+
+  const selectAllRevealModes = () => {
+    const all = [...ALL_REVEAL_MODE_IDS];
+    setSelectedRevealModes(all);
+    stateRef.current.selectedRevealModes = all;
+    publishSync("ACTION_EXECUTE");
+  };
+
+  const currentRevealModeLabel =
     revealMode === "SPIRAL_GRID"
       ? `Spirale (${spiralDirection === "outside-in" ? "Außen→Innen" : "Innen→Außen"})`
       : (REVEAL_MODES.find((m) => m.id === revealMode)?.label || "").replace(/^\S+\s/, "");
+
+  const revealModeLabel =
+    randomModeEnabled && selectedRevealModes.length >= 2
+      ? selectedRevealModes.length === ALL_REVEAL_MODE_IDS.length
+        ? `🎲 Zufalls-Mix (alle ${selectedRevealModes.length} Modi)`
+        : `🎲 Zufalls-Mix (${selectedRevealModes.length} Modi)`
+      : currentRevealModeLabel;
+
+  const activeModes = randomModeEnabled ? selectedRevealModes : [revealMode];
+  const hasSpiralMode = activeModes.includes("SPIRAL_GRID");
+  const hasGridMode = activeModes.includes("GRID_RANDOM") || hasSpiralMode;
+  const hasWedgeMode = activeModes.includes("WEDGES_RADIAL");
 
   return (
     <>
@@ -1798,7 +1908,7 @@ export default function App() {
               {/* Step Progress Bar */}
               <div style={{ background: "rgba(15, 23, 42, 0.6)", padding: 12, borderRadius: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", marginBottom: 6 }}>
-                  <span>Aufdeck-Fortschritt:</span>
+                  <span>Aufdeck-Fortschritt{randomModeEnabled ? ` · ${currentRevealModeLabel}` : ""}:</span>
                   <strong>{stepIndex} / {stepsTotal} Schritte ({Math.round((stepIndex / stepsTotal) * 100)}%)</strong>
                 </div>
                 <div style={{ width: "100%", height: 10, background: "#1e293b", borderRadius: 5, overflow: "hidden" }}>
@@ -2504,29 +2614,119 @@ export default function App() {
                   boxShadow: "0 4px 24px rgba(0, 0, 0, 0.25)",
                 }}
               >
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span
+                        style={{
+                          background: "#4f46e5",
+                          color: "#fff",
+                          width: 26,
+                          height: 26,
+                          borderRadius: "50%",
+                          display: "inline-grid",
+                          placeItems: "center",
+                          fontSize: "0.85rem",
+                          fontWeight: 700,
+                        }}
+                      >
+                        2
+                      </span>
+                      <h2 style={{ margin: 0, fontSize: "1.25rem" }}>Aufdeck-Modus & Effekte</h2>
+                    </div>
+                    <p style={{ margin: "6px 0 0", color: "#94a3b8", fontSize: "0.92rem" }}>
+                      {randomModeEnabled
+                        ? "Wähle mehrere Aufdeckarten aus – für jedes Bild wird zufällig eine davon angewendet."
+                        : "Wähle das Muster, in dem die Bilder verdeckt und Schritt für Schritt enthüllt werden."}
+                    </p>
+                  </div>
+
+                  {/* Single vs. Random-Mix Toggle */}
+                  <div
+                    role="group"
+                    aria-label="Auswahlart der Aufdeck-Modi"
+                    style={{
+                      display: "inline-flex",
+                      background: "#0f172a",
+                      border: "1px solid rgba(255, 255, 255, 0.12)",
+                      borderRadius: 10,
+                      padding: 3,
+                      gap: 4,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={!randomModeEnabled}
+                      onClick={() => setRandomMode(false)}
                       style={{
-                        background: "#4f46e5",
-                        color: "#fff",
-                        width: 26,
-                        height: 26,
-                        borderRadius: "50%",
-                        display: "inline-grid",
-                        placeItems: "center",
-                        fontSize: "0.85rem",
-                        fontWeight: 700,
+                        fontSize: "0.84rem",
+                        padding: "6px 12px",
+                        borderRadius: 7,
+                        border: "none",
+                        background: !randomModeEnabled ? "#4f46e5" : "transparent",
+                        color: !randomModeEnabled ? "#fff" : "#94a3b8",
                       }}
                     >
-                      2
-                    </span>
-                    <h2 style={{ margin: 0, fontSize: "1.25rem" }}>Aufdeck-Modus & Effekte</h2>
+                      Einzelner Modus
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={randomModeEnabled}
+                      onClick={() => setRandomMode(true)}
+                      style={{
+                        fontSize: "0.84rem",
+                        padding: "6px 12px",
+                        borderRadius: 7,
+                        border: "none",
+                        background: randomModeEnabled ? "#4f46e5" : "transparent",
+                        color: randomModeEnabled ? "#fff" : "#94a3b8",
+                      }}
+                    >
+                      🎲 Zufalls-Mix
+                    </button>
                   </div>
-                  <p style={{ margin: "6px 0 0", color: "#94a3b8", fontSize: "0.92rem" }}>
-                    Wähle das Muster, in dem die Bilder verdeckt und Schritt für Schritt enthüllt werden.
-                  </p>
                 </div>
+
+                {/* Random-Mix Summary Bar */}
+                {randomModeEnabled && (
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 10,
+                      background: "rgba(79, 70, 229, 0.14)",
+                      border: "1px solid rgba(99, 102, 241, 0.4)",
+                      borderRadius: 10,
+                      padding: "10px 14px",
+                      fontSize: "0.88rem",
+                      color: "#e0e7ff",
+                    }}
+                  >
+                    <span>
+                      <strong>🎲 {selectedRevealModes.length} von {REVEAL_MODES.length} Aufdeckarten im Zufalls-Mix</strong>
+                      {selectedRevealModes.length >= 2
+                        ? " – wechselt automatisch bei jedem Bild."
+                        : " – wähle mindestens 2 für zufälligen Wechsel."}
+                    </span>
+                    {selectedRevealModes.length < REVEAL_MODES.length && (
+                      <button
+                        type="button"
+                        onClick={selectAllRevealModes}
+                        style={{
+                          fontSize: "0.8rem",
+                          padding: "4px 10px",
+                          background: "#312e81",
+                          borderColor: "#6366f1",
+                          color: "#fff",
+                        }}
+                      >
+                        Alle auswählen
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Mode Selection Cards */}
                 <div
@@ -2537,15 +2737,36 @@ export default function App() {
                   }}
                 >
                   {REVEAL_MODES.map((m) => {
-                    const active = revealMode === m.id;
+                    const active = randomModeEnabled
+                      ? selectedRevealModes.includes(m.id)
+                      : revealMode === m.id;
+                    const isLastRemaining =
+                      randomModeEnabled && active && selectedRevealModes.length <= 1;
                     return (
                       <div
                         key={m.id}
                         role="button"
                         tabIndex={0}
-                        onClick={() => setSetting("revealMode", setRevealMode, m.id)}
+                        aria-pressed={active}
+                        title={
+                          isLastRemaining
+                            ? "Mindestens eine Aufdeckart muss ausgewählt bleiben"
+                            : undefined
+                        }
+                        onClick={() =>
+                          randomModeEnabled
+                            ? toggleRevealModeInMix(m.id)
+                            : setSetting("revealMode", setRevealMode, m.id)
+                        }
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") setSetting("revealMode", setRevealMode, m.id);
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            if (randomModeEnabled) {
+                              toggleRevealModeInMix(m.id);
+                            } else {
+                              setSetting("revealMode", setRevealMode, m.id);
+                            }
+                          }
                         }}
                         style={{
                           padding: 16,
@@ -2556,12 +2777,24 @@ export default function App() {
                           transition: "all 0.2s",
                         }}
                       >
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
                           <strong style={{ fontSize: "1rem", color: active ? "#fff" : "#cbd5e1" }}>{m.label}</strong>
-                          {active && (
-                            <span style={{ fontSize: "0.75rem", background: "#4f46e5", padding: "2px 8px", borderRadius: 10, color: "#fff" }}>
-                              Aktiv
-                            </span>
+                          {randomModeEnabled ? (
+                            active ? (
+                              <span style={{ fontSize: "0.75rem", background: "#4f46e5", padding: "2px 8px", borderRadius: 10, color: "#fff", whiteSpace: "nowrap" }}>
+                                ✓ Im Mix
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: "0.75rem", border: "1px solid rgba(255,255,255,0.2)", padding: "1px 8px", borderRadius: 10, color: "#94a3b8", whiteSpace: "nowrap" }}>
+                                Aus
+                              </span>
+                            )
+                          ) : (
+                            active && (
+                              <span style={{ fontSize: "0.75rem", background: "#4f46e5", padding: "2px 8px", borderRadius: 10, color: "#fff", whiteSpace: "nowrap" }}>
+                                Aktiv
+                              </span>
+                            )
                           )}
                         </div>
                         <p style={{ margin: 0, fontSize: "0.84rem", color: "#94a3b8", lineHeight: 1.4 }}>{m.description}</p>
@@ -2571,7 +2804,7 @@ export default function App() {
                 </div>
 
                 {/* Spiral Direction Sub-option */}
-                {revealMode === "SPIRAL_GRID" && (
+                {hasSpiralMode && (
                   <div style={{ display: "flex", alignItems: "center", gap: 12, background: "#181f30", padding: "10px 16px", borderRadius: 8 }}>
                     <span style={{ fontSize: "0.9rem", color: "#cbd5e1" }}>Spiralrichtung:</span>
                     <select
@@ -2656,7 +2889,7 @@ export default function App() {
                   </div>
 
                   {/* Grid resolution / Wedges */}
-                  {(revealMode === "GRID_RANDOM" || revealMode === "SPIRAL_GRID") && (
+                  {hasGridMode && (
                     <div>
                       <label htmlFor="tile-input" style={{ display: "block", fontSize: "0.9rem", fontWeight: 600, marginBottom: 6 }}>
                         Rastergröße: <span style={{ color: "#818cf8" }}>{tileN} × {tileN} ({tileN * tileN} Kacheln)</span>
@@ -2675,7 +2908,7 @@ export default function App() {
                       </div>
                     </div>
                   )}
-                  {revealMode === "WEDGES_RADIAL" && (
+                  {hasWedgeMode && (
                     <div>
                       <label htmlFor="wedge-input" style={{ display: "block", fontSize: "0.9rem", fontWeight: 600, marginBottom: 6 }}>
                         Torten-Segmente: <span style={{ color: "#818cf8" }}>{wedgeSegments}</span>
@@ -3385,6 +3618,7 @@ export default function App() {
           file={currentFile}
           solution={currentSolutionName}
           imageLabel={`Bild ${current + 1} von ${files.length}`}
+          modeLabel={randomModeEnabled ? currentRevealModeLabel : ""}
           stepIndex={stepIndex}
           stepsTotal={stepsTotal}
           points={pointsForStep(stepIndex, stepsTotal, 20)}

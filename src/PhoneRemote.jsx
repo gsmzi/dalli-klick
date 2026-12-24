@@ -6,6 +6,7 @@ export default function PhoneRemote({
   file,
   solution,
   imageLabel,
+  modeLabel = "",
   stepIndex,
   stepsTotal,
   points,
@@ -67,7 +68,7 @@ export default function PhoneRemote({
             </button>
 
             <div className="remote-progress">
-              <span>Schritt {stepIndex} / {stepsTotal}</span>
+              <span>Schritt {stepIndex} / {stepsTotal}{modeLabel ? ` · ${modeLabel}` : ""}</span>
               <strong style={{ color: lastAward ? "#64748b" : "#4ade80" }}>
                 {lastAward ? "Vergeben ✓" : points === 1 ? "1 Punkt" : `${points} Punkte`}
               </strong>
